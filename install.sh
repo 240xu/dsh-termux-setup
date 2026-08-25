@@ -61,16 +61,7 @@ if [ ! -f "$FIX" ]; then
 fi
 bash "$FIX" || die "fix-termux.sh 执行失败"
 
-# ---------- 5) 可选：联网搜索插件（公开仓库，开箱即用） ----------
-if dsh --profile headless "ping" >/dev/null 2>&1 || true; then :; fi
-if ! ls "$HOME/.dsh/profiles/web/node_modules/@240xu/dsh-websearch" >/dev/null 2>&1; then
-  log "安装联网搜索插件 dsh-websearch（可选增强）..."
-  timeout 300 npm install --prefix "$HOME/.dsh-plugins-src" "github:240xu/dsh-websearch" >/dev/null 2>&1 \
-    && log "插件已下载。启动后在 插件市场 或重启 dsh 生效。" \
-    || warn "搜索插件跳装失败（不影响主功能），可稍后手动装"
-fi
-
-# ---------- 6) 验证 ----------
+# ---------- 5) 验证 ----------
 log "验证启动..."
 OUT=$(timeout 120 "$DSH_BIN" --profile headless "ping" 2>&1 || true)
 if echo "$OUT" | grep -qE "MISSING_CREDENTIAL|no API key"; then
@@ -82,7 +73,7 @@ else
   log "启动验证通过"
 fi
 
-# ---------- 7) 启动 Web UI ----------
+# ---------- 6) 启动 Web UI ----------
 WEB_URL=$(curl -s -m 3 http://127.0.0.1:3080/ -o /dev/null -w "%{http_code}" 2>/dev/null)
 if [ "$WEB_URL" != "200" ]; then
   log "启动 Web UI ..."
