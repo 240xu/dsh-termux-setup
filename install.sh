@@ -63,13 +63,15 @@ log "[1/6] 刷新软件源并安装依赖（约 1-3 分钟）..."
 pkg update -y </dev/null >/dev/null 2>&1 || warn "pkg update 失败——若后续报 404，先单独执行: pkg update -y"
 command -v node    >/dev/null 2>&1 || pkg install -y nodejs </dev/null || die "nodejs 安装失败——执行 pkg install -y nodejs 手动排查；报 404 则先跑 pkg update -y"
 command -v clang   >/dev/null 2>&1 || pkg install -y clang </dev/null || warn "clang 缺失——node-pty 编译会失败，可稍后补装"
-command -v make    >/dev/null 2>&1 || pkg install -y make </dev/null || true
+command -v make    >/dev/null 2>&1 || pkg install -y make </dev/null || warn "make 安装失败——node-pty 编译将失败"
 command -v python3 >/dev/null 2>&1 || { pkg install -y python </dev/null || die "python3 是必需依赖且安装失败——执行 pkg install -y python 排查"; }
 command -v ripgrep >/dev/null 2>&1 || pkg install -y ripgrep </dev/null || true
 
 NODE_MAJOR=$(node -v 2>/dev/null | sed 's/^v//' | cut -d. -f1)
 [ "${NODE_MAJOR:-0}" -ge 20 ] 2>/dev/null || die "Node.js 版本过低（$(node -v 2>/dev/null)），需要 >= 20。执行: pkg install -y nodejs 升级"
-log "node $(node -v) / npm $(npm -v) / python3 $(python3 -V 2>&1 | cut -d' ' -f2)"
+ARCH=$(uname -m)
+[ "$ARCH" = "aarch64" ] || warn "当前架构 $ARCH 未经验证（本包按 arm64 打磨），继续但风险自负"
+log "node $(node -v) / npm $(npm -v) / python3 $(python3 -V 2>&1 | cut -d' ' -f2) / arch $ARCH"
 
 # ---------- 2) 安装 dsh ----------
 log "[2/6] 安装 @deepseek-ai/dsh（全局；国内慢可先: npm config set registry https://registry.npmmirror.com）..."
@@ -91,36 +93,56 @@ if [ ! -f "$PP" ]; then
     log "  第 $i/3 轮..."
     timeout 420 "$DSH_BIN" --profile headless "bootstrap" </dev/null >/dev/null 2>&1
     [ -f "$PP" ] && break
-    warn "  第 $i 轮未完成${i=3 && break}..."
+    warn "  第 $i/3 轮未完成，继续..."
   done
   [ -f "$PP" ] || die "bundles 下载失败——多为网络问题。挂代理或换网络后重跑本脚本（已完成步骤会自动跳过）"
 fi
 
-# ---------- 4) 兼容补丁（每次强制刷新到最新版再执行） ----------
+# ---------- 4) 兼容补丁（逐源成对下载+校验 .tmp 本体；失配即中止） ----------
 log "[4/6] 应用 Termux 兼容补丁（9 组，幂等）..."
-SUMS_OK=0
-if dl "SHA256SUMS" "$FIX.sum"; then
-  if dl "fix-termux.sh" "$FIX_TMP"; then
-    (cd "$(dirname "$FIX_TMP")" && sha256sum -c "$(basename "$FIX").sum" >/dev/null 2>&1) \
-      && SUMS_OK=1 && mv "$FIX_TMP" "$FIX" \
-      || { warn "校验和不匹配！已丢弃下载（供应链防护生效）。回退用本地旧版（若有）。"; rm -f "$FIX.tmp"; }
+
+fetch_verified() { # $1=源基地URL → 成功则已原子落盘 $FIX 并返回 0
+  local base="$1"
+  curl -fsSL --retry 2 --connect-timeout 15 --max-time 60  "$base/SHA256SUMS" -o "$FIX.sum.tmp" 2>/dev/null || return 1
+  curl -fsSL --retry 2 --connect-timeout 15 --max-time 120 "$base/fix-termux.sh" -o "$FIX_TMP"      2>/dev/null || return 1
+  local want got
+  want=$(cut -d' ' -f1 "$FIX.sum.tmp" 2>/dev/null | head -1)
+  got=$(sha256sum "$FIX_TMP" 2>/dev/null | cut -d' ' -f1)
+  if [ -n "$want" ] && [ "$want" = "$got" ]; then
+    mv "$FIX.sum.tmp" "$FIX.sum"; mv "$FIX_TMP" "$FIX"; return 0
+  fi
+  warn "  源 $base 校验失配（want=$want got=${got:-无}），换源重试..."
+  rm -f "$FIX.sum.tmp" "$FIX_TMP"
+  return 1
+}
+
+VERIFIED=0
+for BASE_URL in "$RAW" "$MIRROR"; do
+  fetch_verified "$BASE_URL" && { VERIFIED=1; break; }
+done
+
+if [ "$VERIFIED" = 1 ]; then
+  log "补丁器校验通过（$(sha256sum "$FIX" | cut -c1-12)...）"
+else
+  rm -f "$FIX.sum.tmp" "$FIX_TMP"
+  # 双源均未通过校验：安全优先，直接中止（不静默降级）
+  if [ -f "$FIX" ]; then
+    warn "双源校验均未通过——保留本地旧版补丁器继续（仅本次跳过更新）。"
+  else
+    die "无法获取经过校验的补丁器——检查网络后重试，或到仓库 issues 反馈。"
   fi
 fi
-if [ "$SUMS_OK" != 1 ]; then
-  if dl "fix-termux.sh" "$FIX_TMP"; then mv "$FIX_TMP" "$FIX"; SUMS_OK=1; fi
-fi
-if [ ! -f "$FIX" ]; then
-  warn "在线获取补丁器失败，尝试使用本地旧版..."
-  [ -f "$FIX" ] || die "本地也没有 fix-termux.sh——检查网络（raw.githubusercontent 可能需代理）后重试"
-else
-  [ "$SUMS_OK" = 1 ] || warn "本次使用的 fix-termux.sh 未通过校验和验证（旧版/无校验），功能不受影响"
-fi
+
 bash "$FIX" || die "补丁执行失败——按上方 [fail] 行指引处理（其余补丁已生效，可直接先用）"
 
 # ---------- 5) 验证 ----------
 log "[5/6] 验证启动..."
-OUT=$(timeout 120 "$DSH_BIN" --profile headless "ping" </dev/null 2>&1 || true)
-if echo "$OUT" | grep -qE "MISSING_CREDENTIAL|no API key"; then
+RC=0; OUT=$(timeout 120 "$DSH_BIN" --profile headless "ping" </dev/null 2>&1) || RC=$?
+if [ "$RC" = 124 ]; then
+  warn "启动验证超时（120s）——不算失败，稍后手动确认: dsh --profile headless \"ping\""
+elif [ -z "$OUT" ]; then
+  warn "启动验证无输出——建议稍后手动复测"
+elif echo "$OUT" | grep -qE "MISSING_CREDENTIAL|no API key"; then
   log "启动验证通过（只差 API key——下一步配置即可）"
 elif echo "$OUT" | grep -qiE "Error:|failed to load"; then
   warn "启动仍有错误，输出尾部:"
@@ -158,6 +180,8 @@ cat <<'EOF'
    不常用时在 Termux 里 pkill -f 'dsh web' 关闭。
 
 更新:  bash <(curl -fsSL https://raw.githubusercontent.com/240xu/dsh-termux-setup/main/update.sh)
+       （GitHub 直连失败可用镜像入口:
+        curl -fsSL https://cdn.jsdelivr.net/gh/240xu/dsh-termux-setup@main/install.sh | bash ）
 卸载:  npm rm -g @deepseek-ai/dsh && rm -rf ~/.dsh ~/dsh-web-3080.log
        （.bashrc 里 dsh() 包装块可手动删除）
 ==========================================

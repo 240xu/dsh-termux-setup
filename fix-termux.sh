@@ -89,7 +89,7 @@ fi
 # -----------------------------------------------------------
 echo "[4b] node-pty 原生编译（如缺产物；约 2-5 分钟）"
 PTY="$GLOBAL/node_modules/node-pty"
-if [ -f "$PTY/build/Release/pty.node" ]; then skip "已有产物"; else
+if [ ! -d "$PTY" ]; then bad "node-pty 目录缺失"; elif [ -f "$PTY/build/Release/pty.node" ]; then skip "已有产物"; else
   (cd "$PTY" && node "$PREFIX/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js" rebuild < /dev/null) \
     && ok "编译完成" || bad "编译失败——pkg install -y clang make 后重试；低端机注意内存"
 fi
@@ -182,13 +182,13 @@ fi
 else bad "缺 $SUB"; fi
 FS="$GLOBAL/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js"
 if [ -f "$FS" ]; then
-if grep -q 'android-arm64' "$FS"; then skip "fs-search 已打"; else
+if grep -q 'execFileSync("rg"' "$FS"; then skip "fs-search 已打"; else
 if run_patch "$FS" <<'PYEOF'
 import sys
 p = sys.argv[1]
 s = open(p).read()
 old = ('function resolveRgPath() {\n\trgPathPromise ??= import("@vscode/ripgrep").then((module) => module.rgPath);\n\treturn rgPathPromise;\n}')
-new = ('function resolveRgPath() {\n\trgPathPromise ??= import("@vscode/ripgrep").then((module) => module.rgPath).catch(async () => {\n'
+new = ('function resolveRgPath() { /* android-arm64 fallback */\n\trgPathPromise ??= import("@vscode/ripgrep").then((module) => module.rgPath).catch(async () => {\n'
        '\t\tconst { execFileSync } = await import("node:child_process");\n'
        '\t\texecFileSync("rg", ["--version"], { stdio: "ignore" });\n\t\treturn "rg";\n\t});\n\treturn rgPathPromise;\n}')
 assert old in s, "fs-search anchor not found"
@@ -237,16 +237,14 @@ can_new = '''\tconst platform = internals.platform ?? process.platform;
 \tif (platform === "darwin" || platform === "win32") return true;
 \tif (platform === "android") return true;
 \tif (platform !== "linux") return false;'''
-n = 0
-if opener_old in s:
-    s = s.replace(opener_old, opener_new, 1); n += 1
-if can_old in s:
-    s = s.replace(can_old, can_new, 1); n += 1
-assert n > 0, "apiproxy anchors not found"
+need_opener = opener_old in s and 'termux-open' not in s
+need_can = can_old in s and 'if (platform === "android") return true;' not in s
+assert need_opener or need_can or 'termux-open' in s, "apiproxy anchors not found"
+if need_opener: s = s.replace(opener_old, opener_new, 1)
+if need_can:    s = s.replace(can_old, can_new, 1)
 open(p, "w").write(s)
-print(f"patched spots: {n}")
 PYEOF
-then ok "已打"; else bad "[8] apiproxy 锚点失配（可忽略：仅影响『打开配置文件』按钮）"; FAIL=$((FAIL>0?FAIL:1)); fi
+then ok "已打"; else warn "[8] apiproxy 锚点失配（可忽略：仅影响『打开配置文件』按钮，不影响主功能）"; fi
 fi
 else bad "缺 $AP"; fi
 
@@ -282,7 +280,7 @@ fi
 # -----------------------------------------------------------
 echo ""
 if [ "$FAIL" -eq 0 ]; then
-  echo "\033[1;32m全部补丁完成。\033[0m 启动: dsh web   |   终端问答: dsh --profile headless \"问题\""
+  printf '\033[1;32m全部补丁完成。\033[0m 启动: dsh web   |   终端问答: dsh --profile headless "问题"\n' 
   exit 0
 else
   bad "部分补丁失败（上方 [fail] 行）。多为上游 dsh 版本变化导致锚点漂移：请到 github.com/240xu/dsh-termux-setup 提 issue 附本输出。其余已打补丁不受影响。"
