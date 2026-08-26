@@ -33,22 +33,6 @@ else
   trap 'rmdir "$LOCKD" 2>/dev/null' EXIT
 fi
 
-# 带重试与镜像回退的下载：dl <远端路径> <本地目标>
-dl() {
-  local path="$1" out="$2" try url
-  for try in 1 2; do
-    url="$RAW/$path"; [ "$try" = 2 ] && url="$MIRROR/$path"
-    log "下载 $url (尝试 $try/2)"
-    if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
-         $( [ "$try" = 1 ] || echo "--connect-timeout 20" ) "$url" -o "$out.tmp" 2>/dev/null \
-       && [ -s "$out.tmp" ]; then
-      mv "$out.tmp" "$out"; return 0
-    fi
-    rm -f "$out.tmp"
-  done
-  return 1
-}
-
 # ---------- 0) 非 Termux ----------
 if ! is_termux; then
   log "非 Termux 环境：直接 npx 安装（无需兼容补丁）"
@@ -106,7 +90,7 @@ fetch_verified() { # $1=源基地URL → 成功则已原子落盘 $FIX 并返回
   curl -fsSL --retry 2 --connect-timeout 15 --max-time 60  "$base/SHA256SUMS" -o "$FIX.sum.tmp" 2>/dev/null || return 1
   curl -fsSL --retry 2 --connect-timeout 15 --max-time 120 "$base/fix-termux.sh" -o "$FIX_TMP"      2>/dev/null || return 1
   local want got
-  want=$(cut -d' ' -f1 "$FIX.sum.tmp" 2>/dev/null | head -1)
+  want=$(grep -F 'fix-termux.sh' "$FIX.sum.tmp" 2>/dev/null | head -1 | cut -d' ' -f1)
   got=$(sha256sum "$FIX_TMP" 2>/dev/null | cut -d' ' -f1)
   if [ -n "$want" ] && [ "$want" = "$got" ]; then
     mv "$FIX.sum.tmp" "$FIX.sum"; mv "$FIX_TMP" "$FIX"; return 0

@@ -16,6 +16,12 @@ pkg update -y && pkg install -y curl
 curl -fsSL https://raw.githubusercontent.com/240xu/dsh-termux-setup/main/install.sh | bash
 ```
 
+GitHub 直连失败？用 jsdelivr 镜像入口：
+
+```bash
+curl -fsSL https://cdn.jsdelivr.net/gh/240xu/dsh-termux-setup@main/install.sh | bash
+```
+
 > 国内直连 GitHub 失败时，脚本会自动尝试 jsdelivr 镜像重试一次。
 
 完成后浏览器打开 `http://127.0.0.1:3080`，在 Settings → Models 填入你的 API key 即可（推荐在界面里填，避免 key 进入终端历史）。
@@ -59,6 +65,13 @@ curl -fsSL https://raw.githubusercontent.com/240xu/dsh-termux-setup/<SHA>/instal
   - 补丁默认给 agent 配了免审批全权限，等于能以你的 Termux 身份执行任意命令——只装可信插件
   - 不常用时关闭：`pkill -f 'dsh web'`
 - API key 建议填在 Web UI 的 Settings 里；若用环境变量方式，按安装完成横幅给的 `.dsh/env` 文件法（600 权限），避免直接粘贴进终端历史
+
+## 供应链说明（诚实版）
+
+补丁器 `fix-termux.sh` 通过 SHA256SUMS 校验后才执行（防传输损坏/截断与单侧镜像投毒）。但需如实告知信任边界：
+- **不防仓库本身被盗**——curl|bash 模式的固有风险；追求稳定请用固定 commit SHA 的 raw 地址（见上节）
+- **jsdelivr 是第二信任根**：其缓存滞后可能导致校验失配而中止（安全优先的设计行为），换源/稍后重试即可
+- npm 包来自官方源且全程 `--ignore-scripts`
 
 ## 卸载
 
