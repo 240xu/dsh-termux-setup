@@ -24,14 +24,19 @@ is_termux() { [ -d /data/data/com.termux ] && [ -x "$PREFIX/bin/pkg" ]; }
 # 防并发（flock 不可用时退化为 mkdir 锁）
 LOCK_DIR="$HOME/.dsh"
 mkdir -p "$LOCK_DIR"
+LOCK_ERR=""
 if command -v flock >/dev/null 2>&1; then
-  exec 9>"$LOCK_DIR/.setup.lock"
-  flock -n 9 || die "已有另一个安装/更新在进行中。若确认没有，删除 $LOCK_DIR/.setup.lock 后重试。"
+  mkdir -p "$LOCK_DIR" 2>/dev/null || LOCK_ERR="无法创建 $LOCK_DIR（磁盘满/权限不足？）执行: df -h 和 ls -ld $HOME 检查"
+  if [ -z "$LOCK_ERR" ]; then
+    exec 9>"$LOCK_DIR/.setup.lock" 2>/dev/null || LOCK_ERR="无法打开锁文件 $LOCK_DIR/.setup.lock"
+    [ -z "$LOCK_ERR" ] && { flock -n 9 2>/dev/null || LOCK_ERR="另一个安装/更新正在进行中。等待完成或 kill 相关进程后重试（勿手动删锁文件）。"; }
+  fi
 else
   LOCKD="$LOCK_DIR/.setup.lockd"
-  mkdir "$LOCKD" 2>/dev/null || die "已有另一个安装/更新在进行中（锁: $LOCKD）。若确认没有，删除该目录后重试。"
+  mkdir "$LOCKD" 2>/dev/null || LOCK_ERR="另一个安装/更新正在进行中（锁目录: $LOCKD）。若确定没有并发，rm -rf $LOCKD 后重试。"
   trap 'rmdir "$LOCKD" 2>/dev/null' EXIT
 fi
+[ -z "$LOCK_ERR" ] || die "$LOCK_ERR"
 
 # ---------- 0) 非 Termux ----------
 if ! is_termux; then

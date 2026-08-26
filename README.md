@@ -62,13 +62,13 @@ curl -fsSL https://raw.githubusercontent.com/240xu/dsh-termux-setup/<SHA>/instal
 
 - Web UI 监听 `127.0.0.1:3080`。**Android 上同机其他 App 可以访问本机端口**——"仅监听本机"≠"仅你能访问"。因此：
   - 不要把监听地址改成 `0.0.0.0`
-  - 补丁默认给 agent 配了免审批全权限，等于能以你的 Termux 身份执行任意命令——只装可信插件
+  - 补丁默认给 agent 配了**免审批全权限**（能以你的 Termux 身份执行任意命令），只装可信插件
   - 不常用时关闭：`pkill -f 'dsh web'`
 - API key 建议填在 Web UI 的 Settings 里；若用环境变量方式，按安装完成横幅给的 `.dsh/env` 文件法（600 权限），避免直接粘贴进终端历史
 
 ## 供应链说明（诚实版）
 
-补丁器 `fix-termux.sh` 通过 SHA256SUMS 校验后才执行（防传输损坏/截断与单侧镜像投毒）。但需如实告知信任边界：
+补丁器 `fix-termux.sh` 通过 SHA256SUMS 校验后才执行（防传输损坏/截断（单侧镜像一致投毒不在防御范围内——见下方信任边界））。但需如实告知信任边界：
 - **不防仓库本身被盗**——curl|bash 模式的固有风险；追求稳定请用固定 commit SHA 的 raw 地址（见上节）
 - **jsdelivr 是第二信任根**：其缓存滞后是**版本级**的——失配会中止（安全优先）；但若 SUMS+脚本是同一份陈旧快照，会静默装上旧版补丁器（无害但可能对刚装的新版 dsh 锚点失配）
 - **update 路径不在固定 SHA 保护内**：update.sh 恒拉 @main；要钉版请手动用固定 SHA 的 install.sh 地址

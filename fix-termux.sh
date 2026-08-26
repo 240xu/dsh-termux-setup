@@ -249,8 +249,13 @@ can_new = '''\tconst platform = internals.platform ?? process.platform;
 need_opener = opener_old in s and 'termux-open' not in s
 need_can    = can_old in s and 'if (platform === "android") return true;' not in s
 already     = 'termux-open' in s
-assert already or (need_opener and need_can) or (not need_opener and not need_can), \
-    "apiproxy 双锚点只命中其一——半打状态比不打更糟，拒绝应用（防 UX 倒退）"
+if already:
+    pass  # 已打过，幂等跳过
+elif need_opener and need_can:
+    pass  # 双锚点在位，正常应用
+else:
+    # 单锚点命中（半打）或双锚点全失（漂移）——均为失败态
+    raise AssertionError("apiproxy anchors drifted (both missing or partial match); refusing to half-patch")
 if need_opener: s = s.replace(opener_old, opener_new, 1)
 if need_can:    s = s.replace(can_old, can_new, 1)
 open(p, "w").write(s)
