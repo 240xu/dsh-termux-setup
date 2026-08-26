@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================
 # dsh (DeepSeek Harness) — Termux/bionic 兼容补丁 v2.1（便携版）
+# 版本: v2.4
 # 用法: bash fix-termux.sh
 # 幂等：重复执行安全。覆盖 dsh 官方更新会冲掉的所有 Termux 适配。
 # 失败可见化：任一结构补丁失败 → 结尾非零退出（不再假报成功）。
@@ -52,9 +53,11 @@ if run_patch "$SP" <<'PYEOF'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-s = s.replace(
-  'import { link, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, truncate } from "node:fs/promises";',
-  'import { link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, truncate } from "node:fs/promises";')
+imp_old = 'import { link, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, truncate } from "node:fs/promises";'
+imp_new = 'import { link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, truncate } from "node:fs/promises";'
+assert imp_old in s, "[3] import 行锚点漂移（上游改动 node:fs/promises 导入）"
+s = s.replace(imp_old, imp_new)
+assert ", rename," in s, "[3] rename 注入失败（防静默坏补丁）"
 old = 'await link(tmp, finalPath);\n\t\t\tlinked = true;'
 new = ('try {\n\t\t\t\tawait link(tmp, finalPath);\n\t\t\t\tlinked = true;\n\t\t\t} catch (error) {\n'
        '\t\t\t\tif (error.code === "EACCES" || error.code === "EPERM" || error.code === "ENOSYS") {\n'
@@ -87,9 +90,13 @@ fi
 fi
 
 # -----------------------------------------------------------
+N4OK=1
+# （[4] 的失败经 bad() 置 FAIL，此处再取局部标志）
 echo "[4b] node-pty 原生编译（如缺产物；约 2-5 分钟）"
 PTY="$GLOBAL/node_modules/node-pty"
-if [ ! -d "$PTY" ]; then bad "node-pty 目录缺失"; elif [ -f "$PTY/build/Release/pty.node" ]; then skip "已有产物"; else
+if ! grep -q 'variables\["OS"\] = "linux"' "$PREFIX/lib/node_modules/npm/node_modules/node-gyp/gyp/pylib/gyp/input.py" 2>/dev/null; then
+  warn "[4b] 跳过——[4] 未生效，直接编译会报 android_ndk_path 错。请先修复 [4] 再重跑"
+elif [ ! -d "$PTY" ]; then bad "node-pty 目录缺失"; elif [ -f "$PTY/build/Release/pty.node" ]; then skip "已有产物"; else
   (cd "$PTY" && node "$PREFIX/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js" rebuild < /dev/null) \
     && ok "编译完成" || bad "编译失败——pkg install -y clang make 后重试；低端机注意内存"
 fi
@@ -120,12 +127,14 @@ probe_new = '\t\treturn await imageMetadata((await loadSharp())(data, {\n\t\t\tf
 detect_old = '\t\tconst image = sharp(data, {\n\t\t\tfailOn: "error",\n\t\t\tlimitInputPixels: false\n\t\t});'
 detect_new = '\t\tconst image = (await loadSharp())(data, {\n\t\t\tfailOn: "error",\n\t\t\tlimitInputPixels: false\n\t\t});'
 assert anchor in s and probe_old in s and detect_old in s, "attachment-local anchors not found"
+assert 'import sharp from "sharp"' in s, "[5] sharp import 锚点漂移"
 s = s.replace('import sharp from "sharp";\n', '')
+assert 'import sharp from "sharp"' not in s, "[5] sharp 静态导入清除失败（防静默坏补丁）"
 s = s.replace(anchor, lazy + anchor, 1)
 s = s.replace(probe_old, probe_new).replace(detect_old, detect_new)
 open(p, "w").write(s)
 PYEOF
-then ok "已打"; else bad "[5] 锚点失配"; fi
+then ok "已打"; else bad "[5] 失配——影响：图片上传不可用（其余功能不受影响）；可忽略本项先用"; fi
 fi
 fi
 
@@ -238,8 +247,10 @@ can_new = '''\tconst platform = internals.platform ?? process.platform;
 \tif (platform === "android") return true;
 \tif (platform !== "linux") return false;'''
 need_opener = opener_old in s and 'termux-open' not in s
-need_can = can_old in s and 'if (platform === "android") return true;' not in s
-assert need_opener or need_can or 'termux-open' in s, "apiproxy anchors not found"
+need_can    = can_old in s and 'if (platform === "android") return true;' not in s
+already     = 'termux-open' in s
+assert already or (need_opener and need_can) or (not need_opener and not need_can), \
+    "apiproxy 双锚点只命中其一——半打状态比不打更糟，拒绝应用（防 UX 倒退）"
 if need_opener: s = s.replace(opener_old, opener_new, 1)
 if need_can:    s = s.replace(can_old, can_new, 1)
 open(p, "w").write(s)

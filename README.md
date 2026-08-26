@@ -32,7 +32,7 @@ curl -fsSL https://cdn.jsdelivr.net/gh/240xu/dsh-termux-setup@main/install.sh | 
 bash <(curl -fsSL https://raw.githubusercontent.com/240xu/dsh-termux-setup/main/update.sh)
 ```
 
-先刷新补丁器到最新，再跑安装器；已完成步骤自动跳过。
+拉取最新安装器并执行（补丁器由安装器内部校验刷新）；已完成步骤自动跳过。
 
 ## 追求稳定？固定版本安装
 
@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/240xu/dsh-termux-setup/<SHA>/instal
 | 8 | host-apiproxy termux-open | 「打开配置文件」按钮在 Android 可用 |
 | 9 | .bashrc dsh() 包装 | `dsh web` 自动后台化，关终端不死 |
 
-任一补丁因上游版本变化失配时，脚本结尾会**非零退出并列出 [fail] 行**（不会静默假成功）。
+任一补丁因上游版本变化失配时，脚本结尾会**非零退出并列出 [fail] 行**（不静默假成功）。唯一例外：[8] 打开器补丁失败仅降级为警告——它只影响「打开配置文件」按钮。
 
 ## 安全须知（重要）
 
@@ -70,7 +70,8 @@ curl -fsSL https://raw.githubusercontent.com/240xu/dsh-termux-setup/<SHA>/instal
 
 补丁器 `fix-termux.sh` 通过 SHA256SUMS 校验后才执行（防传输损坏/截断与单侧镜像投毒）。但需如实告知信任边界：
 - **不防仓库本身被盗**——curl|bash 模式的固有风险；追求稳定请用固定 commit SHA 的 raw 地址（见上节）
-- **jsdelivr 是第二信任根**：其缓存滞后可能导致校验失配而中止（安全优先的设计行为），换源/稍后重试即可
+- **jsdelivr 是第二信任根**：其缓存滞后是**版本级**的——失配会中止（安全优先）；但若 SUMS+脚本是同一份陈旧快照，会静默装上旧版补丁器（无害但可能对刚装的新版 dsh 锚点失配）
+- **update 路径不在固定 SHA 保护内**：update.sh 恒拉 @main；要钉版请手动用固定 SHA 的 install.sh 地址
 - npm 包来自官方源且全程 `--ignore-scripts`
 
 ## 卸载
@@ -81,6 +82,12 @@ rm -rf ~/.dsh ~/dsh-web-3080.log ~/.dsh/.setup.lock*
 ```
 
 `.bashrc` 里的 `dsh()` 包装块可手动删除（有注释标记）。node-gyp 的 OS=linux 注入随 npm 升级自然消失，无需处理。
+
+## 使用
+
+- 终端问答：`dsh --profile headless "你的问题"`
+- API key 申请：platform.deepseek.com （或你所用聚合平台的 key）
+- Web UI 常用入口都在左侧栏；插件可在 插件市场/Settings 安装
 
 ## 已知限制
 

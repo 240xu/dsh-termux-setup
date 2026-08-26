@@ -152,7 +152,7 @@ cat <<'EOF'
 
 ================ 安装完成 ================
 ① 浏览器打开:  http://127.0.0.1:3080
-② 配置 key（推荐顺序）:
+② 配置 key（申请: platform.deepseek.com ；推荐顺序）:
    a) Web UI -> Settings -> Models 界面里填（最安全）
    b) 或建文件存 key（避免粘贴进终端历史）:
         install -m 600 /dev/null ~/.dsh/env
@@ -166,7 +166,7 @@ cat <<'EOF'
 更新:  bash <(curl -fsSL https://raw.githubusercontent.com/240xu/dsh-termux-setup/main/update.sh)
        （GitHub 直连失败可用镜像入口:
         curl -fsSL https://cdn.jsdelivr.net/gh/240xu/dsh-termux-setup@main/install.sh | bash ）
-卸载:  npm rm -g @deepseek-ai/dsh && rm -rf ~/.dsh ~/dsh-web-3080.log
+卸载:  npm rm -g @deepseek-ai/dsh && rm -rf ~/.dsh ~/dsh-web-3080.log ~/.dsh/.setup.lock*
        （.bashrc 里 dsh() 包装块可手动删除）
 ==========================================
 EOF
